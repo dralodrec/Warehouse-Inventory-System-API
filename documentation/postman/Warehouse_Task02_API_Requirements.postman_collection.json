@@ -1,0 +1,899 @@
+{
+  "info": {
+    "name": "Warehouse Inventory System — Task 2 API Requirements",
+    "description": "Instructor Task 2 only. Four product endpoints, two order endpoints, three BST endpoints. Five POST /orders requests use priorities 5, 2, 9, 1, 5. Customer lookup is background setup only. Run folders 01 and 02 now; run folder 03 once BST endpoints are implemented. Existing customer required. Each complete run adds one uniquely named product and five orders; no deletion. BST assertions compare all existing orders, not just the five new records. Automatic tree insertion is the chosen design; the optional add-to-priority-tree endpoint is omitted.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 — Product Endpoints",
+      "description": "Four required product requests.",
+      "item": [
+        {
+          "name": "POST /products — Create product",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/products",
+            "description": "Creates one unique test product. Database records are not deleted.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"{{testProductName}}\",\"price\":37.25,\"stock\":42}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"createdProductId\");",
+                  "pm.variables.set(\"testProductName\", \"Task 2 Test Product \" + pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Created product matches the request and has an ID\", function () {",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.id).to.be.a(\"number\").and.above(0);",
+                  "    pm.expect(p.name).to.eql(pm.variables.get(\"testProductName\"));",
+                  "    pm.expect(p.price).to.eql(37.25);",
+                  "    pm.expect(p.stock).to.eql(42);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "    const p = pm.response.json();",
+                  "    if (Number.isSafeInteger(p.id) && p.id > 0) pm.collectionVariables.set(\"createdProductId\", String(p.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /products — Get all products",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/products",
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is a JSON array\", function () { pm.expect(pm.response.json()).to.be.an(\"array\"); });",
+                  "pm.test(\"Product records have valid IDs, names, prices and stock\", function () {",
+                  "    const rows = pm.response.json();",
+                  "    pm.expect(rows).to.be.an(\"array\");",
+                  "    rows.forEach(p => {",
+                  "        pm.expect(p.id).to.be.a(\"number\").and.above(0);",
+                  "        pm.expect(p.name).to.be.a(\"string\");",
+                  "        pm.expect(p.price).to.be.a(\"number\").and.at.least(0);",
+                  "        pm.expect(p.stock).to.be.a(\"number\").and.at.least(0);",
+                  "    });",
+                  "});",
+                  "pm.test(\"Newly created product is present\", function () {",
+                  "    const id = pm.collectionVariables.get(\"createdProductId\");",
+                  "    pm.expect(id, \"Run POST /products first\").to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(pm.response.json().some(p => String(p.id) === id)).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /products/sorted?by=price — Sort by price",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/products/sorted?by=price",
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"productBaseline\", \"null\");",
+                  "pm.sendRequest({url: pm.variables.get(\"baseUrl\").replace(/\\/$/, \"\") + \"/products\", method: \"GET\", header: {Accept: \"application/json\"}}, function (err, res) {",
+                  "    if (err || !res || res.code !== 200) { console.error(\"Baseline lookup failed: /products\", err || (res && res.code)); return; }",
+                  "    try {",
+                  "        const rows = res.json();",
+                  "        if (Array.isArray(rows)) pm.variables.set(\"productBaseline\", JSON.stringify(rows));",
+                  "    } catch (e) { console.error(\"Invalid baseline JSON\", e); }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is a JSON array\", function () { pm.expect(pm.response.json()).to.be.an(\"array\"); });",
+                  "pm.test(\"Product records have valid IDs, names, prices and stock\", function () {",
+                  "    const rows = pm.response.json();",
+                  "    pm.expect(rows).to.be.an(\"array\");",
+                  "    rows.forEach(p => {",
+                  "        pm.expect(p.id).to.be.a(\"number\").and.above(0);",
+                  "        pm.expect(p.name).to.be.a(\"string\");",
+                  "        pm.expect(p.price).to.be.a(\"number\").and.at.least(0);",
+                  "        pm.expect(p.stock).to.be.a(\"number\").and.at.least(0);",
+                  "    });",
+                  "});",
+                  "pm.test(\"Price is in ascending order\", function () {",
+                  "    const rows = pm.response.json();",
+                  "    pm.expect(rows.length, \"Need at least two products for a useful sorting test\").to.be.at.least(2);",
+                  "    for (let i = 1; i < rows.length; i++) {",
+                  "        pm.expect(rows[i][\"price\"]).to.be.at.least(rows[i-1][\"price\"]);",
+                  "    }",
+                  "});",
+                  "pm.test(\"Sorted response preserves all product IDs and values\", function () {",
+                  "    const baseline = JSON.parse(pm.variables.get(\"productBaseline\") || \"null\");",
+                  "    pm.expect(baseline, \"Baseline GET must succeed\").to.be.an(\"array\");",
+                  "    const normalize = rows => rows.map(p => JSON.stringify([p.id,p.name,p.price,p.stock])).sort();",
+                  "    pm.expect(normalize(pm.response.json())).to.deep.equal(normalize(baseline));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /products/sorted?by=stock — Sort by stock",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/products/sorted?by=stock",
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"productBaseline\", \"null\");",
+                  "pm.sendRequest({url: pm.variables.get(\"baseUrl\").replace(/\\/$/, \"\") + \"/products\", method: \"GET\", header: {Accept: \"application/json\"}}, function (err, res) {",
+                  "    if (err || !res || res.code !== 200) { console.error(\"Baseline lookup failed: /products\", err || (res && res.code)); return; }",
+                  "    try {",
+                  "        const rows = res.json();",
+                  "        if (Array.isArray(rows)) pm.variables.set(\"productBaseline\", JSON.stringify(rows));",
+                  "    } catch (e) { console.error(\"Invalid baseline JSON\", e); }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is a JSON array\", function () { pm.expect(pm.response.json()).to.be.an(\"array\"); });",
+                  "pm.test(\"Product records have valid IDs, names, prices and stock\", function () {",
+                  "    const rows = pm.response.json();",
+                  "    pm.expect(rows).to.be.an(\"array\");",
+                  "    rows.forEach(p => {",
+                  "        pm.expect(p.id).to.be.a(\"number\").and.above(0);",
+                  "        pm.expect(p.name).to.be.a(\"string\");",
+                  "        pm.expect(p.price).to.be.a(\"number\").and.at.least(0);",
+                  "        pm.expect(p.stock).to.be.a(\"number\").and.at.least(0);",
+                  "    });",
+                  "});",
+                  "pm.test(\"Stock is in ascending order\", function () {",
+                  "    const rows = pm.response.json();",
+                  "    pm.expect(rows.length, \"Need at least two products for a useful sorting test\").to.be.at.least(2);",
+                  "    for (let i = 1; i < rows.length; i++) {",
+                  "        pm.expect(rows[i][\"stock\"]).to.be.at.least(rows[i-1][\"stock\"]);",
+                  "    }",
+                  "});",
+                  "pm.test(\"Sorted response preserves all product IDs and values\", function () {",
+                  "    const baseline = JSON.parse(pm.variables.get(\"productBaseline\") || \"null\");",
+                  "    pm.expect(baseline, \"Baseline GET must succeed\").to.be.an(\"array\");",
+                  "    const normalize = rows => rows.map(p => JSON.stringify([p.id,p.name,p.price,p.stock])).sort();",
+                  "    pm.expect(normalize(pm.response.json())).to.deep.equal(normalize(baseline));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 — Order Endpoints",
+      "description": "Five order creations and one retrieval. Customer lookup is setup only.",
+      "item": [
+        {
+          "name": "POST /orders — 1. Priority 5",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/orders",
+            "description": "Creates an order using existing customer and product IDs discovered in setup.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"orderDate\":\"{{orderDate}}\",\"priorityLevel\":5,\"customerId\":{{customerId}},\"items\":[{\"productId\":{{productId}},\"quantity\":1}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"createdOrders\", \"[]\");",
+                  "pm.variables.set(\"setupOK\", \"false\");",
+                  "pm.variables.set(\"customerId\", \"0\");",
+                  "pm.variables.set(\"productId\", \"0\");",
+                  "pm.variables.set(\"orderDate\", new Date().toISOString().slice(0,10));",
+                  "const base = pm.variables.get(\"baseUrl\").replace(/\\/$/, \"\");",
+                  "function validId(row) { return row && Number.isSafeInteger(row.id) && row.id > 0; }",
+                  "pm.sendRequest({url: base + \"/customers\", method: \"GET\", header: {Accept:\"application/json\"}}, function (err, res) {",
+                  "    if (err || !res || res.code !== 200) { console.error(\"Customer setup lookup failed\", err || (res && res.code)); return; }",
+                  "    let customers;",
+                  "    try { customers = res.json(); } catch (e) { console.error(e); return; }",
+                  "    const customer = Array.isArray(customers) && customers.find(validId);",
+                  "    if (!customer) { console.error(\"No existing customer found. Create one using your existing Customer API before running the order folder.\"); return; }",
+                  "    pm.sendRequest({url: base + \"/products\", method: \"GET\", header: {Accept:\"application/json\"}}, function (error, response) {",
+                  "        if (error || !response || response.code !== 200) { console.error(\"Product setup lookup failed\", error || (response && response.code)); return; }",
+                  "        let rows;",
+                  "        try { rows = response.json(); } catch (e) { console.error(e); return; }",
+                  "        const product = Array.isArray(rows) && (rows.find(p => validId(p) && p.stock >= 1) || rows.find(validId));",
+                  "        if (!product) { console.error(\"No existing product found.\"); return; }",
+                  "        pm.variables.set(\"customerId\", String(customer.id));",
+                  "        pm.variables.set(\"productId\", String(product.id));",
+                  "        pm.variables.set(\"setupOK\", \"true\");",
+                  "    });",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Setup found an existing customer and product\", function () { pm.expect(pm.variables.get(\"setupOK\")).to.eql(\"true\"); });",
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Created order has an ID and correct priority\", function () {",
+                  "    const o = pm.response.json();",
+                  "    pm.expect(o.id).to.be.a(\"number\").and.above(0);",
+                  "    pm.expect(o.priorityLevel).to.eql(5);",
+                  "    pm.expect(o.orderDate).to.eql(pm.variables.get(\"orderDate\"));",
+                  "    pm.expect(String(o.customer.id)).to.eql(pm.variables.get(\"customerId\"));",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "    const o = pm.response.json();",
+                  "    if (Number.isSafeInteger(o.id) && o.id > 0) {",
+                  "        const created = JSON.parse(pm.collectionVariables.get(\"createdOrders\") || \"[]\");",
+                  "        created.push({id:o.id, priorityLevel:5});",
+                  "        pm.collectionVariables.set(\"createdOrders\", JSON.stringify(created));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /orders — 2. Priority 2",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/orders",
+            "description": "Creates an order using existing customer and product IDs discovered in setup.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"orderDate\":\"{{orderDate}}\",\"priorityLevel\":2,\"customerId\":{{customerId}},\"items\":[{\"productId\":{{productId}},\"quantity\":1}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"setupOK\", \"false\");",
+                  "pm.variables.set(\"customerId\", \"0\");",
+                  "pm.variables.set(\"productId\", \"0\");",
+                  "pm.variables.set(\"orderDate\", new Date().toISOString().slice(0,10));",
+                  "const base = pm.variables.get(\"baseUrl\").replace(/\\/$/, \"\");",
+                  "function validId(row) { return row && Number.isSafeInteger(row.id) && row.id > 0; }",
+                  "pm.sendRequest({url: base + \"/customers\", method: \"GET\", header: {Accept:\"application/json\"}}, function (err, res) {",
+                  "    if (err || !res || res.code !== 200) { console.error(\"Customer setup lookup failed\", err || (res && res.code)); return; }",
+                  "    let customers;",
+                  "    try { customers = res.json(); } catch (e) { console.error(e); return; }",
+                  "    const customer = Array.isArray(customers) && customers.find(validId);",
+                  "    if (!customer) { console.error(\"No existing customer found. Create one using your existing Customer API before running the order folder.\"); return; }",
+                  "    pm.sendRequest({url: base + \"/products\", method: \"GET\", header: {Accept:\"application/json\"}}, function (error, response) {",
+                  "        if (error || !response || response.code !== 200) { console.error(\"Product setup lookup failed\", error || (response && response.code)); return; }",
+                  "        let rows;",
+                  "        try { rows = response.json(); } catch (e) { console.error(e); return; }",
+                  "        const product = Array.isArray(rows) && (rows.find(p => validId(p) && p.stock >= 1) || rows.find(validId));",
+                  "        if (!product) { console.error(\"No existing product found.\"); return; }",
+                  "        pm.variables.set(\"customerId\", String(customer.id));",
+                  "        pm.variables.set(\"productId\", String(product.id));",
+                  "        pm.variables.set(\"setupOK\", \"true\");",
+                  "    });",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Setup found an existing customer and product\", function () { pm.expect(pm.variables.get(\"setupOK\")).to.eql(\"true\"); });",
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Created order has an ID and correct priority\", function () {",
+                  "    const o = pm.response.json();",
+                  "    pm.expect(o.id).to.be.a(\"number\").and.above(0);",
+                  "    pm.expect(o.priorityLevel).to.eql(2);",
+                  "    pm.expect(o.orderDate).to.eql(pm.variables.get(\"orderDate\"));",
+                  "    pm.expect(String(o.customer.id)).to.eql(pm.variables.get(\"customerId\"));",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "    const o = pm.response.json();",
+                  "    if (Number.isSafeInteger(o.id) && o.id > 0) {",
+                  "        const created = JSON.parse(pm.collectionVariables.get(\"createdOrders\") || \"[]\");",
+                  "        created.push({id:o.id, priorityLevel:2});",
+                  "        pm.collectionVariables.set(\"createdOrders\", JSON.stringify(created));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /orders — 3. Priority 9",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/orders",
+            "description": "Creates an order using existing customer and product IDs discovered in setup.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"orderDate\":\"{{orderDate}}\",\"priorityLevel\":9,\"customerId\":{{customerId}},\"items\":[{\"productId\":{{productId}},\"quantity\":1}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"setupOK\", \"false\");",
+                  "pm.variables.set(\"customerId\", \"0\");",
+                  "pm.variables.set(\"productId\", \"0\");",
+                  "pm.variables.set(\"orderDate\", new Date().toISOString().slice(0,10));",
+                  "const base = pm.variables.get(\"baseUrl\").replace(/\\/$/, \"\");",
+                  "function validId(row) { return row && Number.isSafeInteger(row.id) && row.id > 0; }",
+                  "pm.sendRequest({url: base + \"/customers\", method: \"GET\", header: {Accept:\"application/json\"}}, function (err, res) {",
+                  "    if (err || !res || res.code !== 200) { console.error(\"Customer setup lookup failed\", err || (res && res.code)); return; }",
+                  "    let customers;",
+                  "    try { customers = res.json(); } catch (e) { console.error(e); return; }",
+                  "    const customer = Array.isArray(customers) && customers.find(validId);",
+                  "    if (!customer) { console.error(\"No existing customer found. Create one using your existing Customer API before running the order folder.\"); return; }",
+                  "    pm.sendRequest({url: base + \"/products\", method: \"GET\", header: {Accept:\"application/json\"}}, function (error, response) {",
+                  "        if (error || !response || response.code !== 200) { console.error(\"Product setup lookup failed\", error || (response && response.code)); return; }",
+                  "        let rows;",
+                  "        try { rows = response.json(); } catch (e) { console.error(e); return; }",
+                  "        const product = Array.isArray(rows) && (rows.find(p => validId(p) && p.stock >= 1) || rows.find(validId));",
+                  "        if (!product) { console.error(\"No existing product found.\"); return; }",
+                  "        pm.variables.set(\"customerId\", String(customer.id));",
+                  "        pm.variables.set(\"productId\", String(product.id));",
+                  "        pm.variables.set(\"setupOK\", \"true\");",
+                  "    });",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Setup found an existing customer and product\", function () { pm.expect(pm.variables.get(\"setupOK\")).to.eql(\"true\"); });",
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Created order has an ID and correct priority\", function () {",
+                  "    const o = pm.response.json();",
+                  "    pm.expect(o.id).to.be.a(\"number\").and.above(0);",
+                  "    pm.expect(o.priorityLevel).to.eql(9);",
+                  "    pm.expect(o.orderDate).to.eql(pm.variables.get(\"orderDate\"));",
+                  "    pm.expect(String(o.customer.id)).to.eql(pm.variables.get(\"customerId\"));",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "    const o = pm.response.json();",
+                  "    if (Number.isSafeInteger(o.id) && o.id > 0) {",
+                  "        const created = JSON.parse(pm.collectionVariables.get(\"createdOrders\") || \"[]\");",
+                  "        created.push({id:o.id, priorityLevel:9});",
+                  "        pm.collectionVariables.set(\"createdOrders\", JSON.stringify(created));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /orders — 4. Priority 1",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/orders",
+            "description": "Creates an order using existing customer and product IDs discovered in setup.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"orderDate\":\"{{orderDate}}\",\"priorityLevel\":1,\"customerId\":{{customerId}},\"items\":[{\"productId\":{{productId}},\"quantity\":1}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"setupOK\", \"false\");",
+                  "pm.variables.set(\"customerId\", \"0\");",
+                  "pm.variables.set(\"productId\", \"0\");",
+                  "pm.variables.set(\"orderDate\", new Date().toISOString().slice(0,10));",
+                  "const base = pm.variables.get(\"baseUrl\").replace(/\\/$/, \"\");",
+                  "function validId(row) { return row && Number.isSafeInteger(row.id) && row.id > 0; }",
+                  "pm.sendRequest({url: base + \"/customers\", method: \"GET\", header: {Accept:\"application/json\"}}, function (err, res) {",
+                  "    if (err || !res || res.code !== 200) { console.error(\"Customer setup lookup failed\", err || (res && res.code)); return; }",
+                  "    let customers;",
+                  "    try { customers = res.json(); } catch (e) { console.error(e); return; }",
+                  "    const customer = Array.isArray(customers) && customers.find(validId);",
+                  "    if (!customer) { console.error(\"No existing customer found. Create one using your existing Customer API before running the order folder.\"); return; }",
+                  "    pm.sendRequest({url: base + \"/products\", method: \"GET\", header: {Accept:\"application/json\"}}, function (error, response) {",
+                  "        if (error || !response || response.code !== 200) { console.error(\"Product setup lookup failed\", error || (response && response.code)); return; }",
+                  "        let rows;",
+                  "        try { rows = response.json(); } catch (e) { console.error(e); return; }",
+                  "        const product = Array.isArray(rows) && (rows.find(p => validId(p) && p.stock >= 1) || rows.find(validId));",
+                  "        if (!product) { console.error(\"No existing product found.\"); return; }",
+                  "        pm.variables.set(\"customerId\", String(customer.id));",
+                  "        pm.variables.set(\"productId\", String(product.id));",
+                  "        pm.variables.set(\"setupOK\", \"true\");",
+                  "    });",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Setup found an existing customer and product\", function () { pm.expect(pm.variables.get(\"setupOK\")).to.eql(\"true\"); });",
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Created order has an ID and correct priority\", function () {",
+                  "    const o = pm.response.json();",
+                  "    pm.expect(o.id).to.be.a(\"number\").and.above(0);",
+                  "    pm.expect(o.priorityLevel).to.eql(1);",
+                  "    pm.expect(o.orderDate).to.eql(pm.variables.get(\"orderDate\"));",
+                  "    pm.expect(String(o.customer.id)).to.eql(pm.variables.get(\"customerId\"));",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "    const o = pm.response.json();",
+                  "    if (Number.isSafeInteger(o.id) && o.id > 0) {",
+                  "        const created = JSON.parse(pm.collectionVariables.get(\"createdOrders\") || \"[]\");",
+                  "        created.push({id:o.id, priorityLevel:1});",
+                  "        pm.collectionVariables.set(\"createdOrders\", JSON.stringify(created));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /orders — 5. Priority 5 (duplicate priority)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/orders",
+            "description": "Creates an order using existing customer and product IDs discovered in setup.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"orderDate\":\"{{orderDate}}\",\"priorityLevel\":5,\"customerId\":{{customerId}},\"items\":[{\"productId\":{{productId}},\"quantity\":1}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"setupOK\", \"false\");",
+                  "pm.variables.set(\"customerId\", \"0\");",
+                  "pm.variables.set(\"productId\", \"0\");",
+                  "pm.variables.set(\"orderDate\", new Date().toISOString().slice(0,10));",
+                  "const base = pm.variables.get(\"baseUrl\").replace(/\\/$/, \"\");",
+                  "function validId(row) { return row && Number.isSafeInteger(row.id) && row.id > 0; }",
+                  "pm.sendRequest({url: base + \"/customers\", method: \"GET\", header: {Accept:\"application/json\"}}, function (err, res) {",
+                  "    if (err || !res || res.code !== 200) { console.error(\"Customer setup lookup failed\", err || (res && res.code)); return; }",
+                  "    let customers;",
+                  "    try { customers = res.json(); } catch (e) { console.error(e); return; }",
+                  "    const customer = Array.isArray(customers) && customers.find(validId);",
+                  "    if (!customer) { console.error(\"No existing customer found. Create one using your existing Customer API before running the order folder.\"); return; }",
+                  "    pm.sendRequest({url: base + \"/products\", method: \"GET\", header: {Accept:\"application/json\"}}, function (error, response) {",
+                  "        if (error || !response || response.code !== 200) { console.error(\"Product setup lookup failed\", error || (response && response.code)); return; }",
+                  "        let rows;",
+                  "        try { rows = response.json(); } catch (e) { console.error(e); return; }",
+                  "        const product = Array.isArray(rows) && (rows.find(p => validId(p) && p.stock >= 1) || rows.find(validId));",
+                  "        if (!product) { console.error(\"No existing product found.\"); return; }",
+                  "        pm.variables.set(\"customerId\", String(customer.id));",
+                  "        pm.variables.set(\"productId\", String(product.id));",
+                  "        pm.variables.set(\"setupOK\", \"true\");",
+                  "    });",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Setup found an existing customer and product\", function () { pm.expect(pm.variables.get(\"setupOK\")).to.eql(\"true\"); });",
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Created order has an ID and correct priority\", function () {",
+                  "    const o = pm.response.json();",
+                  "    pm.expect(o.id).to.be.a(\"number\").and.above(0);",
+                  "    pm.expect(o.priorityLevel).to.eql(5);",
+                  "    pm.expect(o.orderDate).to.eql(pm.variables.get(\"orderDate\"));",
+                  "    pm.expect(String(o.customer.id)).to.eql(pm.variables.get(\"customerId\"));",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "    const o = pm.response.json();",
+                  "    if (Number.isSafeInteger(o.id) && o.id > 0) {",
+                  "        const created = JSON.parse(pm.collectionVariables.get(\"createdOrders\") || \"[]\");",
+                  "        created.push({id:o.id, priorityLevel:5});",
+                  "        pm.collectionVariables.set(\"createdOrders\", JSON.stringify(created));",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /orders — Get all orders",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/orders",
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is a JSON array\", function () { pm.expect(pm.response.json()).to.be.an(\"array\"); });",
+                  "pm.test(\"All five new orders are persisted with the expected priorities\", function () {",
+                  "    const created = JSON.parse(pm.collectionVariables.get(\"createdOrders\") || \"[]\");",
+                  "    pm.expect(created.length, \"Run all five POST /orders requests first\").to.eql(5);",
+                  "    pm.expect(new Set(created.map(o => o.id)).size).to.eql(5);",
+                  "    const rows = pm.response.json();",
+                  "    created.forEach(o => pm.expect(rows.some(r => r.id === o.id && r.priorityLevel === o.priorityLevel), \"Missing order \" + o.id).to.eql(true));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 — BST Endpoints",
+      "description": "Run only once BST endpoints exist and orders are saved.",
+      "item": [
+        {
+          "name": "GET /orders/priority/inorder — Inorder",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/orders/priority/inorder",
+            "description": "Requires the custom BST and its endpoint to be implemented."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"orderBaseline\", \"null\");",
+                  "pm.sendRequest({url: pm.variables.get(\"baseUrl\").replace(/\\/$/, \"\") + \"/orders\", method: \"GET\", header: {Accept: \"application/json\"}}, function (err, res) {",
+                  "    if (err || !res || res.code !== 200) { console.error(\"Baseline lookup failed: /orders\", err || (res && res.code)); return; }",
+                  "    try {",
+                  "        const rows = res.json();",
+                  "        if (Array.isArray(rows)) pm.variables.set(\"orderBaseline\", JSON.stringify(rows));",
+                  "    } catch (e) { console.error(\"Invalid baseline JSON\", e); }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is a JSON array\", function () { pm.expect(pm.response.json()).to.be.an(\"array\"); });",
+                  "pm.test(\"Inorder is sorted by ascending priority\", function () {",
+                  "    const rows = pm.response.json();",
+                  "    pm.expect(rows.length).to.be.above(0);",
+                  "    rows.forEach(o => pm.expect(o.priorityLevel).to.be.a(\"number\").and.within(1,10));",
+                  "    for (let i = 1; i < rows.length; i++) pm.expect(rows[i].priorityLevel).to.be.at.least(rows[i-1].priorityLevel);",
+                  "});",
+                  "pm.test(\"Inorder preserves every saved order, including duplicate priorities\", function () {",
+                  "    const baseline = JSON.parse(pm.variables.get(\"orderBaseline\") || \"null\");",
+                  "    pm.expect(baseline, \"Baseline GET must succeed\").to.be.an(\"array\");",
+                  "    pm.expect(baseline.length).to.be.above(0);",
+                  "    const normalize = rows => rows.map(o => JSON.stringify([o.id,o.priorityLevel])).sort();",
+                  "    pm.expect(normalize(pm.response.json())).to.deep.equal(normalize(baseline));",
+                  "});",
+                  "pm.test(\"Duplicate priority orders are retained\", function () {",
+                  "    const baseline = JSON.parse(pm.variables.get(\"orderBaseline\") || \"null\");",
+                  "    pm.expect(baseline, \"Baseline GET must succeed\").to.be.an(\"array\");",
+                  "    const counts = {};",
+                  "    baseline.forEach(o => counts[o.priorityLevel] = (counts[o.priorityLevel] || 0) + 1);",
+                  "    pm.expect(Object.values(counts).some(n => n >= 2), \"Create the five sample orders before testing BST\").to.eql(true);",
+                  "    const actual = {};",
+                  "    pm.response.json().forEach(o => actual[o.priorityLevel] = (actual[o.priorityLevel] || 0) + 1);",
+                  "    pm.expect(actual).to.deep.equal(counts);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /orders/priority/highest — Highest",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/orders/priority/highest",
+            "description": "Requires the custom BST and its endpoint to be implemented."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"orderBaseline\", \"null\");",
+                  "pm.sendRequest({url: pm.variables.get(\"baseUrl\").replace(/\\/$/, \"\") + \"/orders\", method: \"GET\", header: {Accept: \"application/json\"}}, function (err, res) {",
+                  "    if (err || !res || res.code !== 200) { console.error(\"Baseline lookup failed: /orders\", err || (res && res.code)); return; }",
+                  "    try {",
+                  "        const rows = res.json();",
+                  "        if (Array.isArray(rows)) pm.variables.set(\"orderBaseline\", JSON.stringify(rows));",
+                  "    } catch (e) { console.error(\"Invalid baseline JSON\", e); }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Returns the highest priority among all saved orders\", function () {",
+                  "    const baseline = JSON.parse(pm.variables.get(\"orderBaseline\") || \"null\");",
+                  "    pm.expect(baseline, \"Baseline GET must succeed\").to.be.an(\"array\");",
+                  "    pm.expect(baseline.length).to.be.above(0);",
+                  "    const o = pm.response.json();",
+                  "    pm.expect(o.priorityLevel).to.eql(Math.max(...baseline.map(r => r.priorityLevel)));",
+                  "    pm.expect(baseline.some(r => r.id === o.id && r.priorityLevel === o.priorityLevel)).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /orders/priority/lowest — Lowest",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/orders/priority/lowest",
+            "description": "Requires the custom BST and its endpoint to be implemented."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"orderBaseline\", \"null\");",
+                  "pm.sendRequest({url: pm.variables.get(\"baseUrl\").replace(/\\/$/, \"\") + \"/orders\", method: \"GET\", header: {Accept: \"application/json\"}}, function (err, res) {",
+                  "    if (err || !res || res.code !== 200) { console.error(\"Baseline lookup failed: /orders\", err || (res && res.code)); return; }",
+                  "    try {",
+                  "        const rows = res.json();",
+                  "        if (Array.isArray(rows)) pm.variables.set(\"orderBaseline\", JSON.stringify(rows));",
+                  "    } catch (e) { console.error(\"Invalid baseline JSON\", e); }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Returns the lowest priority among all saved orders\", function () {",
+                  "    const baseline = JSON.parse(pm.variables.get(\"orderBaseline\") || \"null\");",
+                  "    pm.expect(baseline, \"Baseline GET must succeed\").to.be.an(\"array\");",
+                  "    pm.expect(baseline.length).to.be.above(0);",
+                  "    const o = pm.response.json();",
+                  "    pm.expect(o.priorityLevel).to.eql(Math.min(...baseline.map(r => r.priorityLevel)));",
+                  "    pm.expect(baseline.some(r => r.id === o.id && r.priorityLevel === o.priorityLevel)).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
